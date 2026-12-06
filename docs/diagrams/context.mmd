@@ -1,0 +1,18 @@
+graph LR
+    sensors["Камера та сенсори експоната"]
+    catalog["Каталог колекції"]
+    content["Медіаконтент куратора"]
+    subgraph boundary["Межа системи"]
+        system["Система «Інтерактивний музейний експонат»"]
+    end
+    visitors["Відвідувачі"]
+    tech["Технік музею"]
+    staff["Куратор та адміністрація"]
+    light["Підсвітка вітрини"]
+    sensors -->|"сигнали"| system
+    catalog -->|"описи експонатів"| system
+    content -->|"файли для показу"| system
+    system -->|"подання"| visitors
+    system -->|"сповіщення"| tech
+    system -->|"звіти"| staff
+    system -->|"команди"| light
