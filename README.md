@@ -17,3 +17,9 @@
 Діаграми лежать у папці `docs/diagrams`. Файли `.svg` — готові картинки, вони відкриваються в браузері або прямо на GitHub. Файли `.mmd` — їхній вихідний код у Mermaid.
 
 Щоб змінити діаграму, відредагуйте `.mmd`, вставте код на [mermaid.live](https://mermaid.live) і збережіть картинку через **Actions → SVG** під тією самою назвою.
+
+## Лабораторна робота 2
+
+- [Конвеєр оброблення медіаданих](docs/pipeline.md) — `pipeline/pipeline.py`, результати в `results/encoding.csv`
+- [Адаптивне потокове передавання та QoE](docs/qoe.md) — `stream/`, результати в `results/qoe.csv`
+- [ADR-0004](docs/adr/0004-parametry-dostavliannia.md) — параметри конвеєра й доставляння
