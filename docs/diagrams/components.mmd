@@ -1,0 +1,49 @@
+graph TB
+    visitor["Відвідувач"]
+    tech["Технік музею"]
+    staff["Куратор та адміністрація"]
+    catalog["Каталог колекції"]
+    lamps["Підсвітка вітрини"]
+
+    subgraph exhibit["Складники вузла експоната"]
+        adapters["Адаптери сенсорів"]
+        recog["Сервіс розпізнавання жестів"]
+        manager["Менеджер взаємодії"]
+        render["Рушій подання"]
+        lightctl["Контролер підсвітки"]
+        cache["Локальне сховище контенту"]
+        agent["Агент синхронізації"]
+        watchdog["Наглядач процесів"]
+    end
+
+    subgraph server["Складники сервера музею"]
+        broker["Брокер повідомлень"]
+        contentsrv["Сервіс контенту"]
+        telemetry["Сервіс телеметрії"]
+        db[("Сховище даних")]
+        panel["Вебпанель персоналу"]
+    end
+
+    visitor -->|"жести, дотики"| adapters
+    tech -->|"кнопка зупинки"| adapters
+    adapters -->|"кадри"| recog
+    adapters -->|"дотики"| manager
+    recog -->|"події жестів"| manager
+    manager -->|"команди показу"| render
+    manager -->|"команди підсвітки"| lightctl
+    cache -->|"файли для показу"| render
+    render -->|"подання"| visitor
+    lightctl -->|"керування світлом"| lamps
+    watchdog -.->|"перезапуск"| manager
+    watchdog -->|"стан складників"| agent
+    manager -->|"події взаємодії"| agent
+    agent -->|"телеметрія"| broker
+    broker -->|"телеметрія"| telemetry
+    telemetry -->|"записи"| db
+    telemetry -->|"звіти, сповіщення"| panel
+    catalog -->|"описи"| contentsrv
+    panel -->|"публікація"| contentsrv
+    contentsrv -->|"пакети"| db
+    contentsrv -->|"пакет контенту"| agent
+    agent -->|"перевірений пакет"| cache
+    staff -->|"вебінтерфейс"| panel
