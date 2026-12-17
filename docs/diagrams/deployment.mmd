@@ -1,22 +1,31 @@
 graph LR
-    subgraph hall["Зал музею: вузол експоната (6, до 12 шт.)"]
-        sensors["Камера, сенсорний екран, датчик присутності, мікрофон, кнопка"]
-        pc["Периферійний міні-ПК з GPU<br/>адаптери, розпізнавання, менеджер,<br/>рушій подання, контролер підсвітки,<br/>локальне сховище, агент, наглядач"]
-        screen["Екран і динаміки"]
-        mcu["Мікроконтролер і LED-підсвітка"]
+  subgraph hall["Зал музею: вузол експоната (×6, до ×12), міні-ПК"]
+    cam["Камера"]
+    pipe["pipeline.py + ai/detect.py<br/>модель float32, ONNX Runtime,<br/>1 потік ЦП (ADR-0007)"]
+    out["Екран і динаміки"]
+    subgraph edgenet["Docker-мережа edge"]
+      sens["sensors<br/>емулятор сенсорів"]
+      eb["edge-broker<br/>Mosquitto 2"]
+      gw["gateway<br/>0,25 ЦП, 128 МБ"]
     end
-
-    subgraph room["Серверна музею"]
-        srv["Сервер музею<br/>брокер MQTT, сервіси контенту й телеметрії,<br/>сховище даних, вебпанель"]
+  end
+  subgraph room["Серверна музею"]
+    subgraph cloudnet["Docker-мережа cloud"]
+      cb["cloud-broker<br/>Mosquitto 2"]
+      col["collector<br/>SQLite telemetry.db"]
     end
+    web["HTTP-сервер<br/>HLS / DASH"]
+    inf["Сервіс виведення<br/>лише для вимірювання"]:::plan
+  end
+  viewer["Браузер глядача<br/>player.html"]
 
-    client["Робоче місце персоналу (браузер)"]
-    ext["Сервер каталогу колекції"]
+  cam -->|"USB"| pipe
+  pipe -->|"HDMI"| out
+  sens -->|"MQTT"| eb
+  eb -->|"MQTT"| gw
+  gw -->|"MQTT QoS 1, Ethernet 1 Гбіт/с"| cb
+  cb -->|"MQTT"| col
+  web -->|"HTTP: сегменти 2 с"| viewer
+  pipe -.->|"кадр JPEG 514,8 кБ: варіант server відхилено"| inf
 
-    sensors -->|"USB"| pc
-    pc -->|"HDMI"| screen
-    pc -->|"USB-serial"| mcu
-    pc -->|"MQTT поверх TLS"| srv
-    srv -->|"HTTPS"| pc
-    client -->|"HTTPS"| srv
-    ext -->|"HTTPS REST"| srv
+  classDef plan stroke-dasharray: 5 5

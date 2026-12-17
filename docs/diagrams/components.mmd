@@ -1,49 +1,42 @@
 graph TB
-    visitor["Відвідувач"]
-    tech["Технік музею"]
-    staff["Куратор та адміністрація"]
-    catalog["Каталог колекції"]
-    lamps["Підсвітка вітрини"]
-
-    subgraph exhibit["Складники вузла експоната"]
-        adapters["Адаптери сенсорів"]
-        recog["Сервіс розпізнавання жестів"]
-        manager["Менеджер взаємодії"]
-        render["Рушій подання"]
-        lightctl["Контролер підсвітки"]
-        cache["Локальне сховище контенту"]
-        agent["Агент синхронізації"]
-        watchdog["Наглядач процесів"]
+  subgraph node["Вузол експоната"]
+    subgraph media["Конвеєр оброблення (ЛР 2, ЛР 4)"]
+      src["Камера / source.mp4"]
+      decode["Декодування кадрів<br/>OpenCV"]
+      ai["Інтелектуальний модуль<br/>ai/detect.py: SSD-MobileNet v1,<br/>float32, ONNX Runtime"]
+      overlay["Накладання підказки<br/>process()"]
+      encode["Кодування H.264 / AV1<br/>FFmpeg"]
     end
-
-    subgraph server["Складники сервера музею"]
-        broker["Брокер повідомлень"]
-        contentsrv["Сервіс контенту"]
-        telemetry["Сервіс телеметрії"]
-        db[("Сховище даних")]
-        panel["Вебпанель персоналу"]
+    subgraph edge["Канал телеметрії: периферія (ЛР 3)"]
+      sensors["Емулятор сенсорів<br/>presence-1, touch-1, light-1"]
+      ebroker["Периферійний брокер MQTT<br/>Mosquitto"]
+      gw["Шлюз<br/>буфер SQLite до 100 000 записів"]
     end
+    gest["Розпізнавання жестів"]:::plan
+    light["Контролер підсвітки"]:::plan
+    watch["Наглядач процесів"]:::plan
+  end
+  subgraph server["Сервер музею"]
+    pack["Пакування HLS / DASH<br/>stream/package.sh: 2000/900/500 кбіт/с, сегменти 2 с"]
+    cbroker["Центральний брокер MQTT<br/>Mosquitto"]
+    coll["Підписник collector.py<br/>перевірка seq і дублікатів"]
+    db[("telemetry.db")]
+    stats["stats.py<br/>втрати, затримка"]
+  end
+  player["Плеєр stream/player.html<br/>hls.js, dash.js"]
 
-    visitor -->|"жести, дотики"| adapters
-    tech -->|"кнопка зупинки"| adapters
-    adapters -->|"кадри"| recog
-    adapters -->|"дотики"| manager
-    recog -->|"події жестів"| manager
-    manager -->|"команди показу"| render
-    manager -->|"команди підсвітки"| lightctl
-    cache -->|"файли для показу"| render
-    render -->|"подання"| visitor
-    lightctl -->|"керування світлом"| lamps
-    watchdog -.->|"перезапуск"| manager
-    watchdog -->|"стан складників"| agent
-    manager -->|"події взаємодії"| agent
-    agent -->|"телеметрія"| broker
-    broker -->|"телеметрія"| telemetry
-    telemetry -->|"записи"| db
-    telemetry -->|"звіти, сповіщення"| panel
-    catalog -->|"описи"| contentsrv
-    panel -->|"публікація"| contentsrv
-    contentsrv -->|"пакети"| db
-    contentsrv -->|"пакет контенту"| agent
-    agent -->|"перевірений пакет"| cache
-    staff -->|"вебінтерфейс"| panel
+  src -->|"кадри"| decode
+  decode -->|"2 кадри/с"| ai
+  ai -->|"відвідувач 0/1, рамки"| overlay
+  decode -->|"кадри"| overlay
+  overlay -->|"кадри з підказкою"| encode
+  src -->|"відео"| pack
+  pack -->|"HTTP: маніфести, сегменти"| player
+  sensors -->|"покази, стан"| ebroker
+  ebroker -->|"покази"| gw
+  gw -->|"MQTT QoS 1"| cbroker
+  cbroker -->|"покази"| coll
+  coll --> db
+  db --> stats
+
+  classDef plan stroke-dasharray: 5 5
