@@ -3,7 +3,8 @@
 Предметна область: інтерактивний музейний експонат.
 Запуск з кореня репозиторію: python pipeline/pipeline.py
 Вхід:   data/source.mp4
-Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv
+Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv,
+       results/people.csv (результат моделі на кадрах аналізу)
 """
 import csv
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import cv2
 
-# Кирилиця в терміналі Windows (Git Bash) без спотворення
+# Кирилиця в терміналі Windows (Git Bash) без «кракозябр»
 sys.stdout.reconfigure(encoding="utf-8")
 
 SRC = Path("data/source.mp4")
@@ -25,9 +26,9 @@ CSV_FILE = Path("results/encoding.csv")
 
 # Параметри перетворення: як у реєстрі даних ЛР 1 (D1) — 1280 × 720, 30 кадр/с
 WIDTH, HEIGHT, FPS = 1280, 720, 30
-SECONDS = 20                       #тривалість фрагмента для порівняння, с
-DEPTH = 24                         #біт на піксель нестисненого кадру (BGR)
-os.environ.setdefault("SVT_LOG", "1")   #без службових повідомлень SVT-AV1
+SECONDS = 20                       # тривалість фрагмента для порівняння, с
+DEPTH = 24                         # біт на піксель нестисненого кадру (BGR)
+os.environ.setdefault("SVT_LOG", "1")   # без службових повідомлень SVT-AV1
 
 # Алгоритмічні варіанти: назва, кодек, цільовий бітрейт
 VARIANTS = [
@@ -37,10 +38,18 @@ VARIANTS = [
     ("av1_2000k", "av1", "2000k"),
 ]
 
-# Підказки для відвідувача, що змінюються кожні HINT_PERIOD секунд.
-# Вбудовані шрифти OpenCV підтримують лише латиницю.
+sys.path.insert(0, "ai")                       # модуль ai/detect.py
+from detect import Detector                    # noqa: E402
+
+MODEL, THREADS = "float32", 1    # після кроку 4 — варіант з ADR-0007
+ANALYSIS_FPS = 2                 # частота аналізу f_а, кадр/с (FR-01: ≤ 1 с)
+DETECTOR = Detector(MODEL, THREADS)
+state = {"boxes": [], "rows": []}              # останній результат і журнал
+
+# Підказки для відвідувача: перша — поки нікого немає, решта — коли відвідувач
+# перед експонатом. Вбудовані шрифти OpenCV підтримують лише латиницю.
+IDLE_HINT = "Wave your hand to start"
 HINTS = [
-    "Wave your hand to start",
     "Swipe left or right to rotate",
     "Point at a detail to learn more",
     "Touch the screen to open the story",
@@ -49,20 +58,28 @@ HINT_PERIOD = 5
 
 
 def process(frame, t):
-    """Перетворення одного кадру: підказка для відвідувача і мітка часу.
-
-    У ЛР 4 сюди підключається модель ONNX.
-    """
-    hint = HINTS[int(t // HINT_PERIOD) % len(HINTS)]
-    # напівпрозора смуга внизу кадру, щоб підказку було видно на будь-якому фоні
+    """Перетворення кадру: виявлення відвідувача моделлю ONNX і накладання."""
+    if round(t * FPS) % (FPS // ANALYSIS_FPS) == 0:     # кадр аналізу
+        start = time.perf_counter()
+        state["boxes"] = DETECTOR(frame)
+        state["rows"].append((f"{t:.2f}", len(state["boxes"]),
+                              round(1000 * (time.perf_counter() - start))))
+    for y0, x0, y1, x1 in state["boxes"]:              # рамки — між аналізами
+        cv2.rectangle(frame, (int(x0 * WIDTH), int(y0 * HEIGHT)),
+                      (int(x1 * WIDTH), int(y1 * HEIGHT)), (0, 255, 0), 2)
+    visitor = len(state["boxes"]) > 0
+    hint = (HINTS[int(t // HINT_PERIOD) % len(HINTS)] if visitor
+            else IDLE_HINT)
+    # напівпрозора смуга внизу кадру з підказкою
     overlay = frame.copy()
     cv2.rectangle(overlay, (0, HEIGHT - 70), (WIDTH, HEIGHT), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, dst=frame)
     cv2.putText(frame, hint, (30, HEIGHT - 25), cv2.FONT_HERSHEY_SIMPLEX,
                 1.1, (255, 255, 255), 2, cv2.LINE_AA)
-    # мітка часу у верхньому лівому куті
-    cv2.putText(frame, f"{t:6.2f} s", (20, 50), cv2.FONT_HERSHEY_SIMPLEX,
-                1.2, (255, 255, 255), 2, cv2.LINE_AA)
+    # мітка часу й результат моделі у верхньому лівому куті
+    cv2.putText(frame, f"{t:6.2f} s  visitor: {'yes' if visitor else 'no'}",
+                (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255),
+                2, cv2.LINE_AA)
     return frame
 
 
@@ -139,6 +156,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
     frames = transform()
+    with open("results/people.csv", "w", newline="") as f:
+        csv.writer(f).writerows(
+            [("t_s", "people", "frame_ms")] + state["rows"])
     duration = frames / FPS
     raw_kbps = WIDTH * HEIGHT * FPS * DEPTH / 1000
     print(f"Еталон: {frames} кадрів, {duration:.1f} с, "
